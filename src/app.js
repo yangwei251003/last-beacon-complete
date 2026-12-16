@@ -46,7 +46,25 @@ function persist(){
  if(screen!=='play'||!game.canEdit())return;
  const ok=saveSession(game.toSnapshot());$('save-status').textContent=ok?'已自动保存 · 本机':'无法写入存档 · 请勿关闭页面';
 }
-function updateContinue(){const s=loadSession();$('continue').hidden=!s;return s;}
+function sessionSummary(snapshot){
+ const s=snapshot?.state;
+ if(!s||!Number.isInteger(s.level)||!CAMPAIGN[s.level]||!Number.isInteger(s.wave))return '本机存档';
+ const mode=s.sandbox?'自由沙盒':'第 '+(s.level+1)+' 章';
+ const wave=s.phase==='build'?s.wave+1:Math.max(1,s.wave);
+ return mode+' · '+CAMPAIGN[s.level].name+' · 第 '+wave+' 波';
+}
+function updateContinue(){
+ const snapshot=loadSession();
+ $('continue').hidden=!snapshot;
+ $('continue').querySelector('span').textContent='继续守望';
+ if(snapshot){
+  const summary=document.createElement('small');
+  summary.style.cssText='display:block;line-height:1.4;font-size:12px;letter-spacing:normal;white-space:normal';
+  summary.textContent=sessionSummary(snapshot);
+  $('continue').querySelector('span').append(summary);
+ }
+ return snapshot;
+}
 function goHome(){persist();closeModal();switchScreen('home');titleIsland();updateContinue();audio.setAmbience({rain:0,wind:.15,waves:.5,night:.6});}
 function showMap(){persist();closeModal();switchScreen('map');selectedLevel=Math.min(progress.unlocked-1,7);paintMap();}
 function paintMap(){
@@ -56,6 +74,10 @@ function paintMap(){
  $('campaign-progress').textContent=`已点亮 ${progress.completed.length} / 8 座海岸${progress.completed.length===8?' · 群岛航路已恢复':''}`;$('map-difficulty').value=settings.difficulty;
 }
 function newGame(level=0,sandbox=false){
+ if(screen!=='play'){
+  const snapshot=loadSession();
+  if(snapshot&&!window.confirm('开始新局会覆盖「'+sessionSummary(snapshot)+'」的本机存档。战役解锁与最佳成绩保留。是否继续？'))return;
+ }
  closeModal();game=new Game({level,difficulty:settings.difficulty,sandbox});renderer.setGame(game);renderer.grid=true;selectedPad=null;selectedLine=null;buildType=null;aiming=false;gridOpen=false;resultShown=false;tutorialStep=0;lastSelection='';lastGrid='';switchScreen('play');paintDock();refresh();showBrief(true);persist();enableAudio();
 }
 function resumeGame(){
@@ -68,7 +90,7 @@ function showBrief(initial=false){
  openModal('brief',`${modalHeader(game.sandbox?'FREE PLAY / 自由沙盒':`CHAPTER ${digits(game.level+1)} / ${esc(mechanicNames[l.mechanic])}`,esc(l.name))}<p>${esc(l.subtitle)}</p><ul class="brief-list"><li>${esc(l.objective||`守住灯塔，完成 ${l.waves} 波潮汐。`)}</li><li>${esc(l.tip)}</li><li>${esc(l.networkBrief||'主路与备用联络共同组成岛上的供电网。')}</li><li>${esc(faults)}</li><li>每波结束补给 ${l.supply} 零件并修复 5 点耐久。可以暂停，建造和调度无需抢操作。</li></ul><p class="setting-note">本作使用简化微电网供电预算。线路上的功率和电池能量是游戏尺度，不是工程设计数值。</p><div class="modal-actions"><button class="primary" data-action="close">${initial?'接管灯塔':'返回战场'} ${icon('arrow')}</button>${initial?'<button class="secondary" data-action="guide">阅读守塔手册</button>':''}</div>`);
 }
 function showPause(){
- persist();openModal('pause',`${modalHeader('THE KEEPER’S REST / 暂停', '潮汐暂歇')}<p>${esc(game.levelDef.name)} · 第 ${Math.max(1,game.wave)} 波 · ${game.paused?'已暂停，可安心规划':'战局已自动保存'}</p><div class="modal-actions stacked"><button class="primary" data-action="resume">继续守望 ${icon('arrow')}</button><button class="secondary" data-action="pause-plan">保持暂停，调度电网</button><button class="secondary" data-action="retry-confirm">重新守卫本关</button><button class="secondary" data-action="settings">声音与难度</button><button class="secondary" data-action="home">保存并返回灯塔</button></div>`);
+ persist();openModal('pause',`${modalHeader('THE KEEPER’S REST / 暂停', '潮汐暂歇')}<p>${esc(game.levelDef.name)} · 第 ${game.phase==='build'?game.wave+1:Math.max(1,game.wave)} 波 · ${game.paused?'已暂停，可安心规划':'战局已自动保存'}</p><div class="modal-actions stacked"><button class="primary" data-action="resume">继续守望 ${icon('arrow')}</button><button class="secondary" data-action="pause-plan">保持暂停，调度电网</button><button class="secondary" data-action="retry-confirm">重新守卫本关</button><button class="secondary" data-action="settings">声音与难度</button><button class="secondary" data-action="home">保存并返回灯塔</button></div>`);
 }
 function showSettings(){
  openModal('settings',`${modalHeader('PREFERENCES / 设置','风声与潮汐')}<label class="setting-row"><span>音量 <b id="volume-value">${Math.round(settings.volume*100)}%</b></span><input id="volume-input" aria-label="音量" type="range" min="0" max="100" value="${settings.volume*100}"></label><div class="setting-row"><span>合成音效与海浪</span><button id="mute-toggle" class="minor-button">${settings.muted?'开启声音':'关闭声音'}</button></div><label class="setting-row"><span>新战局难度</span><select id="difficulty-input"><option value="easy">轻松 · 宽裕补给</option><option value="normal">标准 · 策略守望</option><option value="hard">风暴 · 更强敌潮</option></select></label><p class="setting-note">难度在开始或重试关卡时生效，当前战局不变。存档、进度、音量只保存在此浏览器；离线文件和本地网站各有独立存档。</p><div class="modal-actions"><button class="primary" data-action="close">保存设置</button><button class="secondary" data-action="guide">键鼠操作</button></div>`);$('difficulty-input').value=settings.difficulty;
