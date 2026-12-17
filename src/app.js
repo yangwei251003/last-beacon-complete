@@ -54,6 +54,10 @@ function sessionSummary(snapshot){
  return mode+' · '+CAMPAIGN[s.level].name+' · 第 '+wave+' 波';
 }
 function updateContinue(){
+ const other=loadSession(true);
+ const button=$('sandbox-resume');
+ button.hidden=!other;
+ button.querySelector('span').textContent=other?'继续 · '+sessionSummary(other):'';
  const snapshot=loadSession();
  $('continue').hidden=!snapshot;
  $('continue').querySelector('span').textContent='继续守望';
@@ -75,14 +79,14 @@ function paintMap(){
 }
 function newGame(level=0,sandbox=false){
  if(screen!=='play'){
-  const snapshot=loadSession();
+  const snapshot=loadSession(sandbox);
   if(snapshot&&!window.confirm('开始新局会覆盖「'+sessionSummary(snapshot)+'」的本机存档。战役解锁与最佳成绩保留。是否继续？'))return;
  }
  closeModal();game=new Game({level,difficulty:settings.difficulty,sandbox});renderer.setGame(game);renderer.grid=true;selectedPad=null;selectedLine=null;buildType=null;aiming=false;gridOpen=false;resultShown=false;tutorialStep=0;lastSelection='';lastGrid='';switchScreen('play');paintDock();refresh();showBrief(true);persist();enableAudio();
 }
-function resumeGame(){
- const snapshot=loadSession();if(!snapshot){toast('没有可继续的战局。');updateContinue();return;}
- try{game=Game.fromSnapshot(snapshot);}catch{clearSession();updateContinue();toast('旧存档已损坏或不兼容。战役解锁进度保留，可以重新启程。');return;}
+function resumeGame(sandbox=false){
+ const snapshot=loadSession(sandbox);if(!snapshot){toast('没有可继续的战局。');updateContinue();return;}
+ try{game=Game.fromSnapshot(snapshot);}catch{clearSession(sandbox);updateContinue();toast('旧存档已损坏或不兼容。战役解锁进度保留，可以重新启程。');return;}
  renderer.setGame(game);renderer.grid=true;selectedPad=null;selectedLine=null;buildType=null;gridOpen=false;aiming=false;resultShown=false;tutorialStep=4;switchScreen('play');paintDock();game.paused=true;refresh();showPause();pauseBeforeDialog=false;enableAudio();
 }
 function showBrief(initial=false){
@@ -148,7 +152,7 @@ function handleEvents(){
  }
 }
 function showResult(){
- if(resultShown)return;resultShown=true;const won=game.phase==='won';clearSession();
+ if(resultShown)return;resultShown=true;const won=game.phase==='won';clearSession(game.sandbox);
  if(won&&!game.sandbox){if(!progress.completed.includes(game.level))progress.completed.push(game.level);progress.unlocked=Math.max(progress.unlocked,Math.min(8,game.level+2));progress.best[String(game.level)]=Math.max(progress.best[String(game.level)]||0,game.hp);saveProgress(progress);}
  openModal('result',`${modalHeader(won?'COAST SECURED / 海岸已点亮':'THE LIGHT WILL RETURN / 再次启程',won?'光还在这里':'这一夜，灯暗了',false)}<p>${won?esc(game.levelDef.subtitle)+'。这座海岸的航路已经重新亮起。':'潮汐暂时越过了防线。重试会恢复本关完整初始补给；你不需要带着失败的经济重新开始。'}</p><div class="result-number"><div><strong>${Math.round(game.hp)}</strong><small>灯塔剩余耐久</small></div><div><strong>${game.kills}</strong><small>拦截敌人</small></div><div><strong>${Math.floor(game.elapsed/60)}:${digits(Math.floor(game.elapsed%60))}</strong><small>战斗用时</small></div></div><p class="setting-note">${won?'最佳耐久与关卡解锁已记录在本机。':'建议：在转角配置控制与范围火力；电网故障前准备备用线路，必要时暂停救场。'}</p><div class="modal-actions"><button class="primary" data-action="${won?(game.level===7?'ending':'next-level'):'retry'}">${won?(game.level===7?'看见黎明':'驶向下一座海岸'):'重新守望'} ${icon('arrow')}</button><button class="secondary" data-action="map">航海图</button><button class="secondary" data-action="home">返回灯塔</button></div>`);
 }
@@ -169,7 +173,7 @@ function refresh(){
 
 const actions={close:closeModal,resume:()=>{pauseBeforeDialog=false;closeModal();},'pause-plan':()=>{pauseBeforeDialog=true;closeModal();toggleGrid(true);},'pause-grid':()=>{game.paused=true;toggleGrid(true);},home:goHome,map:showMap,guide:showGuide,credits:showCredits,settings:showSettings,sandbox:()=>newGame(7,true),'launch-level':()=>newGame(selectedLevel),retry:()=>newGame(game.level,game.sandbox),'next-level':()=>newGame(Math.min(7,game.level+1)),ending:showEnding,build:doBuild,grid:()=>toggleGrid(),'clear-selection':clearSelection,'retry-confirm':()=>openModal('confirm',`${modalHeader('RETRY / 重试','重新点亮这座海岸')}<p>本关布防将重新开始，初始补给会全部恢复。已经解锁的关卡与最佳成绩保留。</p><div class="modal-actions"><button class="primary" data-action="retry">确认重试</button><button class="secondary" data-action="close">取消</button></div>`),'upgrade-grid':()=>{if(!game.upgradeGrid())toast('零件不足或已达到本关扩容上限。');else{toast('主网 +6，主干支路容量 +3。');persist();}refresh();},upgrade:()=>{const t=game.towers.find(t=>t.pad===selectedPad);if(t){const r=game.upgrade(t.id);if(!r.ok)toast(r.reason);else persist();refresh();}},priority:()=>{const t=game.towers.find(t=>t.pad===selectedPad);if(t){game.setPriority(t.id,((t.priority??1)+1)%3);persist();refresh();}},target:()=>{const t=game.towers.find(t=>t.pad===selectedPad);if(t){game.cycleTargeting(t.id);persist();refresh();}},sell:()=>{const t=game.towers.find(t=>t.pad===selectedPad);if(t){game.sell(t.id);persist();refresh();}}};
 document.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||button.disabled)return;if(button.dataset.action)actions[button.dataset.action]?.();else if(button.dataset.build)chooseBuild(button.dataset.build);else if(button.dataset.line)changeLine(button.dataset.line);else if(button.dataset.level!==undefined){selectedLevel=Number(button.dataset.level);paintMap();}});
-for(const [id,fn] of Object.entries({'campaign-menu':showMap,'map-back':goHome,'settings-menu':showSettings,'map-settings':showSettings,'credits-menu':showCredits,'guide-menu':showGuide,'sandbox-menu':()=>newGame(7,true),continue:resumeGame,pause:showPause,'pause-icon':showPause,help:showGuide,'brief-open':()=>showBrief(),'power-open':()=>toggleGrid(),'grid-toggle':()=>toggleGrid(),'grid-close':()=>toggleGrid(false),'start-wave':startWave,speed:()=>{game.speed=game.speed===1?2:1;refresh();},overdrive:()=>{game.activateOverdrive();refresh();},strike:()=>{if(game.phase!=='wave'||game.paused||game.strikeCooldown>0)return;aiming=!aiming;buildType=null;renderer.buildType=null;toast(aiming?'点击战场选择聚光落点，右键取消。':'已取消聚光瞄准');refresh();},'tutorial-next':()=>{tutorialStep++;refresh();},'pad-prev':()=>selectPad((selectedPad===null?0:selectedPad+PADS.length-1)%PADS.length),'pad-next':()=>selectPad((selectedPad===null?0:selectedPad+1)%PADS.length)}))$(id).addEventListener('click',fn);
+for(const [id,fn] of Object.entries({'campaign-menu':showMap,'map-back':goHome,'settings-menu':showSettings,'map-settings':showSettings,'credits-menu':showCredits,'guide-menu':showGuide,'sandbox-menu':()=>newGame(7,true),continue:()=>resumeGame(false),'sandbox-resume':()=>resumeGame(true),pause:showPause,'pause-icon':showPause,help:showGuide,'brief-open':()=>showBrief(),'power-open':()=>toggleGrid(),'grid-toggle':()=>toggleGrid(),'grid-close':()=>toggleGrid(false),'start-wave':startWave,speed:()=>{game.speed=game.speed===1?2:1;refresh();},overdrive:()=>{game.activateOverdrive();refresh();},strike:()=>{if(game.phase!=='wave'||game.paused||game.strikeCooldown>0)return;aiming=!aiming;buildType=null;renderer.buildType=null;toast(aiming?'点击战场选择聚光落点，右键取消。':'已取消聚光瞄准');refresh();},'tutorial-next':()=>{tutorialStep++;refresh();},'pad-prev':()=>selectPad((selectedPad===null?0:selectedPad+PADS.length-1)%PADS.length),'pad-next':()=>selectPad((selectedPad===null?0:selectedPad+1)%PADS.length)}))$(id).addEventListener('click',fn);
 $('map-difficulty').addEventListener('change',()=>{settings.difficulty=$('map-difficulty').value;setSettings(settings);});
 function local(event){const r=canvas.getBoundingClientRect();return [event.clientX-r.left,event.clientY-r.top];}
 canvas.addEventListener('pointermove',event=>{if(screen!=='play'||$('modal').open)return;const [x,y]=local(event),pad=renderer.hitPad(x,y);renderer.hover=pad?.id??null;renderer.hoverLine=pad?null:renderer.hitLine?.(x,y)?.id;canvas.style.cursor=pad||renderer.hoverLine||aiming?'pointer':'crosshair';if(aiming){const p=renderer.pickGround(x,y);renderer.aim=canStrikeAt(p.x,p.y)?p:null;}});

@@ -51,13 +51,24 @@ export function loadProgress() { return progress(read('progress')); }
 export function saveProgress(value) { return write('progress', progress(value)); }
 export function getSettings() { return settings(read('settings')); }
 export function setSettings(value) { return write('settings', settings({ ...getSettings(), ...value })); }
-export function loadSession() { const value = read('session'); return plain(value) ? value : null; }
+function slot(sandbox) { return sandbox ? 'sandbox-session' : 'campaign-session'; }
+export function loadSession(sandbox=false) {
+  const value = read(slot(sandbox));
+  if (plain(value)) return value;
+  const legacy = read('session');
+  return plain(legacy) && Boolean(legacy.state?.sandbox)===sandbox ? legacy : null;
+}
 export function saveSession(snapshot) {
   if (!plain(snapshot)) { fail('无效游戏快照'); return false; }
-  return write('session', snapshot);
+  const sandbox=Boolean(snapshot.state?.sandbox);
+  return write(slot(sandbox), snapshot);
 }
-export function clearSession() {
-  try { store().removeItem(PREFIX + 'session'); return true; }
+export function clearSession(sandbox=false) {
+  try {
+    if (Boolean(read('session')?.state?.sandbox)===sandbox) store().removeItem(PREFIX + 'session');
+    store().removeItem(PREFIX + slot(sandbox));
+    return true;
+  }
   catch (error) { fail(error); return false; }
 }
 export function getStorageStatus() { return { ...status }; }
